@@ -39,6 +39,17 @@ inline auto ThreadPool::submit(F&& fnc, Args&&... args) -> std::future<decltype(
     return fresult;
 }
 
+template<typename F>
+inline auto ThreadPool::submit(F&& fnc) -> void {
+    {
+        std::lock_guard<std::mutex> lock(queue_mtx_);
+        qspace_condition_var_.wait(lock, [this] { return !running_.load() || this->taskqueue_.size() < this->max_queue_size_;});
+        if (!running_.load()) return;
+        taskqueue_.emplace(std::forward<F>(fnc));
+    }
+    task_condition_var_.notify_one();
+}
+
 inline void ThreadPool::registerThread() {
     for (;;) {
         Task task;

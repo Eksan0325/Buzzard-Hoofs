@@ -36,6 +36,12 @@ public:
      */
     template<typename F, typename... Args>
     auto submit(F&& fnc, Args&&... args) -> std::future<decltype(fnc(args...))>;
+    /**
+     * @brief Submit a task to the thread pool without return value and args.
+     * @result void
+     */
+    template<typename F>
+    auto submit(F&& fnc) -> void;
 
 private:
     void registerThread();
