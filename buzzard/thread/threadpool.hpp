@@ -25,7 +25,7 @@ static constexpr std::size_t MAX_THREAD_COUNT = 16;
 class ThreadPool {
     typedef std::function<void()> Task;
 public:
-    explicit ThreadPool(std::size_t thread_count = DEFAULT_THREAD_COUNT);
+    explicit ThreadPool(std::size_t thread_count = DEFAULT_THREAD_COUNT, unsigned int max_que_size = 1024);
     ~ThreadPool();
 
     /**
@@ -44,8 +44,10 @@ private:
     std::vector<std::thread> workerpool_;
     std::queue<Task> taskqueue_;
     std::mutex queue_mtx_;
-    std::condition_variable condition_var_;
+    std::condition_variable task_condition_var_;
+    std::condition_variable qspace_condition_var_;
     std::atomic_bool running_;
+    unsigned int max_queue_size_;
 };
 }
 

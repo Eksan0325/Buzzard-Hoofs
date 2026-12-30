@@ -7,8 +7,9 @@
 
 namespace buzz::thread {
 
-inline ThreadPool::ThreadPool(std::size_t thread_count)
-    : running_(true) 
+inline ThreadPool::ThreadPool(std::size_t thread_count, unsigned int max_queue_size)
+    : running_(true)
+    , max_queue_size_((max_queue_size < 2) ? 2 : max_queue_size_)
 {
     for (auto index = 0; index < thread_count; ++index) {
         workerpool_.emplace_back([this]{ this->registerThread();});
@@ -17,7 +18,8 @@ inline ThreadPool::ThreadPool(std::size_t thread_count)
 
 inline ThreadPool::~ThreadPool() {
     running_.store(false);
-    condition_var_.notify_all();
+    task_condition_var_.notify_all();
+    qspace_condition_var_.notify_all();
     for (std::thread &worker : workerpool_) { if (worker.joinable()) { worker.join(); }}
 }
 
@@ -28,9 +30,12 @@ inline auto ThreadPool::submit(F&& fnc, Args&&... args) -> std::future<decltype(
     std::future<ReturnT> fresult = task_ptr->get_future();
     {
         std::lock_guard<std::mutex> lock(queue_mtx_);
+        qspace_condition_var_.wait(lock, [this] { return !running_.load() || this->taskqueue_.size() < this->max_queue_size_;});
+        // return future::broken_promise if the threadpool is not running.
+        if (!running_.load()) return fresult; 
         taskqueue_.emplace([task_ptr](){ (*task_ptr)(); });
     }
-    condition_var_.notify_one();
+    task_condition_var_.notify_one();
     return fresult;
 }
 
@@ -39,11 +44,12 @@ inline void ThreadPool::registerThread() {
         Task task;
         {
             std::unique_lock<std::mutex> lock(this->queue_mtx_);
-            this->condition_var_.wait(lock, [this] { return !this->taskqueue_.empty() || !this->running_;});
+            this->task_condition_var_.wait(lock, [this] { return !this->taskqueue_.empty() || !this->running_;});
             if (!this->running_ && this->taskqueue_.empty()) return;
             task = std::move(this->taskqueue_.front());
             this->taskqueue_.pop();
         }
+        qspace_condition_var_.notify_one();
         if (task != nullptr) task();
     }
 }
